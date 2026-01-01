@@ -1,111 +1,115 @@
 import streamlit as st
 
 from llm.groq import get_groq_llm
+from rag.vectorstore import build_embeddings
 from utils.pdf_loader import load_pdf_text
-from agent.executor import run_resume_fit_agent
-from rag.vectorstore import build_embeddings  # same embedding builder you used earlier
+
+# You should already have these parsers from earlier steps:
+from tools.resume_parser import parse_resume_text
+from tools.jd_parser import parse_jd_text
+
+from agent.router import route_and_run
 
 
-# ---------- Page config ----------
-st.set_page_config(
-    page_title="Agentic Resume–Job Fit Analyzer",
-    layout="centered"
-)
-
+st.set_page_config(page_title="Agentic Resume–Job Fit Analyzer", layout="centered")
 st.title("📄 Agentic Resume–Job Fit Analyzer")
-st.write(
-    "Upload your resume and paste a job description to get an explainable "
-    "resume–job fit score with actionable recommendations."
-)
 
-# ---------- Sidebar: API key ----------
 with st.sidebar:
-    st.header("🔐 API Configuration")
-    groq_api_key = st.text_input(
-        "Groq API Key",
-        type="password",
-        help="Used for resume parsing and recommendations."
-    )
+    st.header("🔐 API")
+    groq_api_key = st.text_input("Groq API Key", type="password")
+    routing_mode = st.selectbox("Routing Mode", ["rule", "llm"])
 
 if not groq_api_key:
-    st.warning("Please enter your Groq API key to continue.")
+    st.warning("Please enter your Groq API key.")
     st.stop()
 
-# ---------- Initialize models ----------
 llm = get_groq_llm(groq_api_key)
 embeddings_model = build_embeddings()
 
-# ---------- Resume upload ----------
 st.header("1️⃣ Upload Resume (PDF)")
-resume_file = st.file_uploader(
-    "Upload your resume",
-    type=["pdf"]
-)
+resume_file = st.file_uploader("Upload your resume", type=["pdf"])
 
-# ---------- Job description ----------
 st.header("2️⃣ Paste Job Description")
-jd_text = st.text_area(
-    "Paste the full job description here",
-    height=220
+jd_text = st.text_area("Paste the job description", height=220)
+
+st.header("3️⃣ What do you want?")
+user_request = st.text_input(
+    "Examples: 'Give me quick score', 'Find gaps and recommend', 'ATS keywords', 'Rewrite bullets'"
 )
 
-# ---------- Run agent ----------
-st.header("3️⃣ Analyze Resume–Job Fit")
-
-if st.button("Analyze Fit"):
+if st.button("Run"):
     if not resume_file or not jd_text.strip():
-        st.error("Please upload a resume and provide a job description.")
+        st.error("Please upload a resume PDF and paste a job description.")
         st.stop()
 
-    # Load resume text
     with st.spinner("Reading resume PDF..."):
         resume_text = load_pdf_text(resume_file)
 
-    # Run agent
-    with st.spinner("Running agentic analysis..."):
-        result = run_resume_fit_agent(
+    with st.spinner("Parsing resume + job description..."):
+        resume_data = parse_resume_text(llm, resume_text)
+        jd_data = parse_jd_text(llm, jd_text)
+
+    with st.spinner("Running agent router..."):
+        result = route_and_run(
             llm=llm,
             embeddings_model=embeddings_model,
             resume_text=resume_text,
-            jd_text=jd_text
+            jd_text=jd_text,
+            resume_data=resume_data,
+            jd_data=jd_data,
+            user_request=user_request or "score_fit",
+            routing_mode=routing_mode,
         )
 
-    # ---------- Display results ----------
-    st.success("Analysis complete!")
+    st.success(f"Done! Intent: **{result['intent']}**")
 
-    # Scores
-    st.subheader("📊 Fit Scores")
-    st.metric("Overall Fit Score", f"{result['fit_score']} / 100")
-    col1, col2 = st.columns(2)
-    with col1:
-        st.metric("Required Skills Score", f"{result['required_score']}%")
-    with col2:
-        st.metric("Preferred Skills Score", f"{result['preferred_score']}%")
+    # ---------- Renders ----------
+    if result["intent"] in ("score_fit", "gap_analysis"):
+        matches = result["matches"]
+        score = result["score"]
 
-    # Missing skills
-    st.subheader("⚠️ Skill Gaps")
+        st.subheader("📊 Fit Scores")
+        st.metric("Overall Fit Score", f"{score['fit_score']} / 100")
 
-    req_missing = result["matches"]["required_missing"]
-    pref_missing = result["matches"]["preferred_missing"]
+        col1, col2 = st.columns(2)
+        with col1:
+            st.metric("Required Skills Score", f"{score['required_score']}%")
+        with col2:
+            st.metric("Preferred Skills Score", f"{score['preferred_score']}%")
 
-    if req_missing:
-        st.write("**Missing Required Skills:**")
-        st.write(", ".join(req_missing))
-    else:
-        st.write("✅ All required skills matched.")
+        st.subheader("⚠️ Skill Gaps")
 
-    if pref_missing:
-        st.write("**Missing Preferred Skills:**")
-        st.write(", ".join(pref_missing))
-    else:
-        st.write("✅ All preferred skills matched.")
+        req_missing = matches.get("required_missing", [])
+        pref_missing = matches.get("preferred_missing", [])
 
-    # Notes
-    if result["notes"]:
-        st.subheader("📝 Notes")
-        for note in result["notes"]:
-            st.info(note)
+        if req_missing:
+            st.write("**Missing Required Skills:**")
+            st.write(", ".join(req_missing))
+        else:
+            st.write("✅ All required skills matched.")
 
-    # Recommendations
-    st.subheader("💡 Recommendations")
-    st.write(result["recommendations"])
+        # better wording for preferred
+        if not matches.get("preferred_matches") and not pref_missing:
+            st.info("ℹ️ No preferred skills listed/detected in the job description.")
+        elif pref_missing:
+            st.write("**Missing Preferred Skills:**")
+            st.write(", ".join(pref_missing))
+        else:
+            st.write("✅ All preferred skills matched.")
+
+        if score.get("notes"):
+            st.subheader("📝 Notes")
+            for n in score["notes"]:
+                st.info(n)
+
+        if result["intent"] == "gap_analysis":
+            st.subheader("💡 Recommendations")
+            st.markdown(result["recommendations_md"])
+
+    elif result["intent"] == "rewrite_bullets":
+        st.subheader("✍️ Rewritten Resume Content")
+        st.markdown(result["rewrite_md"])
+
+    else:  # ats_keywords
+        st.subheader("🧾 ATS Keywords & Placement Suggestions")
+        st.markdown(result["ats_md"])

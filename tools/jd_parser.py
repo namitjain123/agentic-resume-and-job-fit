@@ -30,3 +30,7 @@ def parse_job_description(llm, jd_text: str) -> Dict[str, Any]:
     chain = prompt | llm | parser
 
     return chain.invoke({"jd_text": jd_text})
+
+def parse_jd_text(llm, jd_text: str) -> Dict[str, Any]:
+    return parse_job_description(llm, jd_text)
+

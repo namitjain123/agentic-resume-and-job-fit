@@ -16,7 +16,7 @@ Rules:
 - If something is unclear, make a reasonable estimate
 """
 
-def parse_resume(llm, resume_text: str) -> Dict[str, Any]:
+def parse_resume_text(llm, resume_text: str) -> Dict[str, Any]:
     prompt = ChatPromptTemplate.from_messages([
         ("system", RESUME_PARSER_SYSTEM),
         ("human", "{resume_text}")

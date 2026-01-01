@@ -14,6 +14,21 @@ An agentic GenAI application that analyzes a candidate’s resume against a job 
 - 🧠 Agentic decision logic (intent-aware analysis)
 - ⚡ Fast local inference (HuggingFace embeddings + Groq LLMs)
 
+## 🤖 Agent Router (Agentic AI)
+
+This project is agentic because it does not run a fixed pipeline every time.
+
+Instead, an intent router decides which tool(s) to execute based on the user request:
+
+- `score_fit` → parse + match + score
+- `gap_analysis` → parse + match + score + recommendations
+- `rewrite_bullets` → rewrite summary + bullets aligned to JD
+- `ats_keywords` → extract JD keywords + missing keywords + where to add
+
+Routing modes:
+- Rule-based routing (fast, deterministic)
+- LLM-based routing (flexible, natural language)
+
 ---
 
 ## 🏗️ Architecture Overview
